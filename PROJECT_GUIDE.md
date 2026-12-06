@@ -1,0 +1,140 @@
+# Slot Booking Application — Project Guide
+
+## Overview
+
+SBS is a responsive time-slot reservation application. It does not assign fixed seats: customers reserve a time window up to a configurable capacity.
+
+## What the Application Includes
+
+### Customer
+
+- Registration and login
+- Forgot-password request screen
+- Profile management
+- Date selection
+- Time-slot selection
+- Break-time exclusion
+- Automatic price calculation
+- Booking confirmation
+- Booking history
+- Pay-at-office workflow
+- Guest booking from an employee QR code without creating an account
+
+### Employee
+
+- Shared login page with role-restricted employee access
+- One-use QR generation for offline guest bookings
+- Employee password changes
+
+### Admin
+
+- Admin login through the shared login form
+- Admin password changes from Settings
+- Dashboard summary
+- Customer list
+- Employee account creation and list
+- All-booking list
+- Booking status management
+- Opening and closing hours
+- Break periods
+- Fixed 10-minute booking duration
+- Start times spaced 10 minutes apart
+- Base price
+- Capacity per time slot
+
+### Explicitly Removed
+
+- Customer cancellation
+- Admin cancellation
+- Cancelled booking status
+- Refund workflow
+
+These features should remain absent unless the business owner explicitly changes the policy in the future.
+
+## Running the Application
+
+```bash
+npm install
+cp .env.example .env
+# Configure Atlas credentials, session secret, and initial admin password in .env
+npm start
+```
+
+Then open `http://localhost:4173`.
+
+If customers scan QR codes from another device, set `APP_BASE_URL` to a URL that device can reach (for example, the deployed HTTPS address or a LAN address). If unset, QR links use the host name used to open SBS.
+
+Customers create an account from the registration screen. Customers, employees, and admins use the same login screen. The first admin is seeded once using `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`; admins can update their password under Settings.
+
+Admins create employee accounts from the Employees section. Employees sign in through the same login screen, then create a QR code from the Employee desk. Each QR code is unique, single-use, and expires after 30 minutes. Scanning opens a guest form where the customer chooses an available date and time and enters their name, phone, email, and location. The resulting booking and customer contact details appear in the administrator's bookings list.
+
+Account and booking data is stored in MongoDB Atlas when the server is running with `MONGODB_URI` configured.
+
+## Pricing Model
+
+All reservations last 10 minutes. The price uses a 30-minute base unit:
+
+Start times are spaced 10 minutes apart.
+
+```text
+Estimated price = (slot duration / 30) × price per 30 minutes
+```
+
+Example: with a ₹50 price per 30 minutes, a 10-minute booking is rounded to ₹17.
+
+## Capacity Model
+
+The application is not a fixed-seat system. Each booking consumes one unit of capacity for its whole duration. Capacity defaults to one, so a confirmed booking makes the slot unavailable; administrators may raise capacity when simultaneous bookings are intended. The server checks availability against all overlapping confirmed reservations.
+
+Capacity is checked server-side. For high-concurrency production use, make this check and the booking insert atomic with a MongoDB transaction or equivalent capacity-reservation design.
+
+## State and Data
+
+SBS stores application data in MongoDB Atlas. A signed, HttpOnly cookie stores the login session; the browser stores only the display identity.
+
+MongoDB collections:
+
+- `users`
+- `admins`
+- `employees`
+- `bookings`
+- `settings`
+- `breaks`
+- `offlineQrTokens` (stores hashed QR tokens and expiry state)
+
+## Application Architecture
+
+- HTML/CSS/JavaScript frontend
+- Express API
+- MongoDB Atlas
+- bcrypt password hashing
+- Local QR-code generation
+- Signed HttpOnly login cookie
+- Razorpay can be added later for online payment
+
+## Booking Rule
+
+Before accepting a booking, the server checks:
+
+1. The user is authenticated, or an active one-use employee QR token is supplied.
+2. The date is within the configured schedule.
+3. The start time is not in a break.
+4. The end time is before closing time.
+5. The booking is exactly 10 minutes and the start time follows the 10-minute spacing.
+6. Current confirmed bookings are below capacity.
+7. The reservation is inserted successfully.
+
+Offline QR tokens store only a hash of the random token. They can create one booking and are automatically removed after their 30-minute expiry.
+
+## Security and Disclaimer
+
+Before deployment:
+
+- Set a unique, strong `SESSION_SECRET`.
+- Change the initial admin password after first sign-in.
+- Hash passwords through bcrypt (already used).
+- Enable verified email where required.
+- Use server authorization and Row Level Security.
+- Validate every admin action.
+- Do not store API secrets in JavaScript.
+- Inform customers that confirmation, opening hours, and office policy must be checked directly with the business.
