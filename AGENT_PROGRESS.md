@@ -14,6 +14,7 @@ This file is for the coding agent and maintainer to track implementation status.
 - Admin can manage users, settings, bookings, and statuses.
 - Admin can create employee accounts; employees can create single-use offline booking QR codes.
 - QR customers can book as guests and their contact details are available to the admin.
+- Completed bookings are exported after 30 days and deleted only after admin confirmation.
 - Online payment is intentionally not implemented yet.
 - Customers may pay at the office.
 - User and admin authentication use MongoDB Atlas and signed HttpOnly cookies.
@@ -39,6 +40,8 @@ The application uses an Express API with MongoDB Atlas for users, admins, employ
 | Admin dashboard | Complete | Summary cards and recent bookings |
 | Employee accounts | Complete | Admin creates employee logins; employees can change passwords |
 | Offline QR booking | Complete | Unique 30-minute QR codes, guest details, single-use booking flow |
+| Booking retention | Complete | 30-day completion-based CSV export; deletion requires admin confirmation |
+| Vercel readiness | Complete | Express auto-detection, public assets, and secret-excluding deployment config |
 | Customer management | Complete (demo) | Read customer records |
 | Booking management | Complete (demo) | Confirmed, completed, and expired statuses |
 | Opening and closing hours | Complete | Editable admin settings |

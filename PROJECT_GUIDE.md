@@ -35,6 +35,7 @@ SBS is a responsive time-slot reservation application. It does not assign fixed 
 - Employee account creation and list
 - All-booking list
 - Booking status management
+- 30-day completed-booking archive download and confirmed deletion
 - Opening and closing hours
 - Break periods
 - Fixed 10-minute booking duration
@@ -69,6 +70,14 @@ Customers create an account from the registration screen. Customers, employees, 
 Admins create employee accounts from the Employees section. Employees sign in through the same login screen, then create a QR code from the Employee desk. Each QR code is unique, single-use, and expires after 30 minutes. Scanning opens a guest form where the customer chooses an available date and time and enters their name, phone, email, and location. The resulting booking and customer contact details appear in the administrator's bookings list.
 
 Account and booking data is stored in MongoDB Atlas when the server is running with `MONGODB_URI` configured.
+
+### Completed-booking archive
+
+When an administrator signs in, SBS automatically downloads a CSV containing completed bookings whose `completedAt` timestamp is at least 30 days old. The administrator must save the file and confirm deletion in the admin panel before those bookings are removed from MongoDB. Customer accounts are retained. Completed bookings without a known completion timestamp are excluded and shown as untracked. Changing a booking to Completed records its completion time.
+
+### Vercel deployment
+
+Vercel detects the exported Express app in `server.js` and serves assets from `public/`. Import the GitHub repository and add `MONGODB_URI`, `MONGODB_DB`, `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `APP_BASE_URL` through the Vercel dashboard. Set `APP_BASE_URL` to the deployed HTTPS address. Do not commit `.env` or send environment values through chat. The application URL is public; application features still require the appropriate SBS account, except for single-use offline booking QR links.
 
 ## Pricing Model
 

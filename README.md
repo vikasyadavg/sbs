@@ -15,6 +15,12 @@ Open `http://localhost:4173`.
 
 Customers, employees, and administrators use the same **Log in** page. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first start; the initial admin account is created in MongoDB once. Admins can create employee accounts, and employees can create one-use offline booking QR codes.
 
+## Deploy to Vercel
+
+Import this GitHub repository into Vercel. Add `MONGODB_URI`, `MONGODB_DB`, `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `APP_BASE_URL` in the Vercel project’s Environment Variables settings, then deploy. Set `APP_BASE_URL` to the deployed HTTPS URL so QR codes work from customer phones. Never commit `.env` or paste secrets into GitHub.
+
+The deployed URL is public, but customers, employees, and admins still need an SBS account to use protected features. Guest booking is available only through an active employee QR code.
+
 ## Documentation
 
 - [AGENT_PROGRESS.md](AGENT_PROGRESS.md) — implementation and progress tracker for an AI coding agent.

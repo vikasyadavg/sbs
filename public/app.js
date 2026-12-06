@@ -16,6 +16,8 @@ const defaults = {
   users: [],
   employees: [],
   bookings: [],
+  archiveCandidates: [],
+  archiveUntrackedCount: 0,
   availability: [],
 };
 
@@ -35,6 +37,9 @@ const offlineToken = new URLSearchParams(location.search).get("offlineToken");
 let activePage = offlineToken ? "offline-booking" : location.hash.replace("#", "") || "home";
 let lastBookingConfirmation = null;
 let employeeQr = null;
+let archiveDownloadReady = false;
+let archiveAutoDownloadStarted = false;
+let downloadedArchiveIds = new Set();
 let offlineQrInfo = null;
 let offlineQrError = "";
 let offlineBookingReceipt = null;
@@ -87,9 +92,15 @@ async function loadAtlasState() {
       users: data.users,
       employees: data.employees || [],
       bookings: data.bookings,
+      archiveCandidates: data.archiveCandidates || [],
+      archiveUntrackedCount: data.archiveUntrackedCount || 0,
       availability: data.availability,
     };
     databaseStatus = "online";
+    if (adminSession && state.archiveCandidates.length && !archiveAutoDownloadStarted) {
+      archiveAutoDownloadStarted = true;
+      downloadArchiveCsv();
+    }
     routes();
   } catch (error) {
     databaseStatus = "offline";
@@ -631,8 +642,85 @@ function renderAdmin() {
       <aside class="sidebar">
         ${Object.entries(sections).map(([key,label]) => `<button class="sidebar-link ${section===key?"active":""}" onclick="navigate('admin-${key}')">${label}</button>`).join("")}
       </aside>
-      <main class="admin-content">${adminSection(section)}</main>
+      <main class="admin-content">${archivePanel()}${adminSection(section)}</main>
     </div></div>`;
+}
+
+function archivePanel() {
+  if (state.archiveCandidates.length) {
+    return `<div class="card archive-panel">
+      <div><strong>${state.archiveCandidates.length} completed booking${state.archiveCandidates.length === 1 ? "" : "s"} reached the 30-day archive period.</strong>
+        <p>A CSV download starts when you sign in. Save it before confirming deletion; only these completed bookings will be removed. Customer accounts are kept.</p>
+      </div>
+      <div class="archive-actions">
+        <button class="btn btn-secondary" onclick="downloadArchiveCsv()">Download CSV again</button>
+        <button class="btn btn-danger" onclick="confirmArchiveDeletion()" ${archiveDownloadReady && state.archiveCandidates.every(booking => downloadedArchiveIds.has(booking.id)) ? "" : "disabled"}>I saved the CSV — delete archived bookings</button>
+      </div>
+    </div>`;
+  }
+  if (state.archiveUntrackedCount) {
+    return `<div class="notice archive-warning">${state.archiveUntrackedCount} completed booking${state.archiveUntrackedCount === 1 ? "" : "s"} lack a completion timestamp and will be kept until their completion date can be verified.</div>`;
+  }
+  return "";
+}
+
+function csvCell(value) {
+  let text = String(value ?? "");
+  if (/^\s*[=+\-@]/.test(text)) text = "'" + text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function downloadArchiveCsv() {
+  const bookings = state.archiveCandidates;
+  if (!bookings.length) return;
+  const columns = [
+    ["Booking ID", "id"],
+    ["Customer name", "customerName"],
+    ["Phone", "customerPhone"],
+    ["Email", "customerEmail"],
+    ["Location", "customerLocation"],
+    ["Date", "date"],
+    ["Start time", "time"],
+    ["End time", "end"],
+    ["Amount", "amount"],
+    ["Payment method", "method"],
+    ["Status", "status"],
+    ["Source", "source"],
+    ["Created at", "createdAt"],
+    ["Completed at", "completedAt"],
+  ];
+  const csv = [
+    columns.map(([label]) => csvCell(label)).join(","),
+    ...bookings.map(booking => columns.map(([, key]) => csvCell(booking[key])).join(",")),
+  ].join("\r\n");
+  const blobUrl = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = `sbs-completed-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  downloadedArchiveIds = new Set(bookings.map(booking => booking.id));
+  archiveDownloadReady = true;
+  if (activePage.startsWith("admin")) renderAdmin();
+}
+
+function confirmArchiveDeletion() {
+  if (!archiveDownloadReady || !state.archiveCandidates.length ||
+      !state.archiveCandidates.every(booking => downloadedArchiveIds.has(booking.id))) {
+    return toast("Download the archive before deleting these bookings.");
+  }
+  const bookingIds = state.archiveCandidates.map(booking => booking.id);
+  if (!window.confirm(`Delete ${bookingIds.length} archived completed booking(s) from the database? Customer accounts will be kept.`)) return;
+  api("/api/bookings/archive", {
+    method: "POST",
+    body: JSON.stringify({ bookingIds }),
+  }).then(({ deletedCount }) => {
+    archiveDownloadReady = false;
+    downloadedArchiveIds.clear();
+    loadAtlasState().then(() => toast(`${deletedCount} archived booking(s) deleted.`));
+  }).catch(error => toast(error.message));
 }
 
 function renderEmployee() {
@@ -777,6 +865,11 @@ function login(event) {
   }).then(({ user }) => {
     session = user;
     adminSession = user.role === "admin";
+    if (adminSession) {
+      archiveDownloadReady = false;
+      archiveAutoDownloadStarted = false;
+      downloadedArchiveIds.clear();
+    }
     localStorage.setItem("sbs-session", JSON.stringify(session));
     toast("Welcome back.");
     loadAtlasState().then(() => navigate(adminSession ? "admin-dashboard" : user.role === "employee" ? "employee-dashboard" : "booking"));
@@ -792,6 +885,9 @@ function logout() {
   api("/api/auth/logout", { method: "POST" }).catch(error => console.warn(error.message));
   session = null;
   adminSession = false;
+  archiveDownloadReady = false;
+  archiveAutoDownloadStarted = false;
+  downloadedArchiveIds.clear();
   localStorage.removeItem("sbs-session");
   navigate("home");
 }

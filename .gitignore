@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 node_modules/
+.vercel/
 npm-debug.log*
 *credentials*.env
 atlas-credentials.env

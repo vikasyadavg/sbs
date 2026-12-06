@@ -20,6 +20,7 @@ const OFFLINE_QR_LIFETIME_MS = 30 * 60 * 1000;
 
 let client;
 let db;
+let databaseConnection;
 
 app.set("trust proxy", 1);
 
@@ -71,6 +72,7 @@ async function connectDatabase() {
     db.collection("admins").createIndex({ email: 1 }, { unique: true }),
     db.collection("employees").createIndex({ email: 1 }, { unique: true }),
     db.collection("bookings").createIndex({ date: 1, time: 1, status: 1 }),
+    db.collection("bookings").createIndex({ status: 1, completedAt: 1 }),
     db.collection("offlineQrTokens").createIndex({ tokenHash: 1 }, { unique: true }),
     db.collection("offlineQrTokens").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ]);
@@ -86,6 +88,14 @@ async function connectDatabase() {
       { $set: { value, capacityPolicyVersion: 1 } }
     );
   }
+  await db.collection("bookings").updateMany(
+    {
+      status: "completed",
+      $or: [{ completedAt: { $exists: false } }, { completedAt: null }],
+      updatedAt: { $type: "string" },
+    },
+    [{ $set: { completedAt: "$updatedAt" } }]
+  );
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
     const email = process.env.ADMIN_EMAIL.trim().toLowerCase();
     const existing = await db.collection("admins").findOne({ email });
@@ -99,6 +109,17 @@ async function connectDatabase() {
     }
   }
   console.log(`Connected to MongoDB database: ${databaseName}`);
+}
+
+async function ensureDatabase() {
+  if (db) return;
+  if (!databaseConnection) {
+    databaseConnection = connectDatabase().catch(error => {
+      databaseConnection = null;
+      throw error;
+    });
+  }
+  await databaseConnection;
 }
 
 function serializeUser(user) {
@@ -127,6 +148,7 @@ function serializeBooking(booking) {
     date: booking.date,
     time: booking.time,
     end: booking.end,
+    completedAt: booking.completedAt || null,
     amount: booking.amount,
     method: booking.method,
     status: booking.status,
@@ -227,13 +249,24 @@ async function validateBookingSlot(date, time) {
   };
 }
 
-app.get("/api/health", (_req, res) => {
-  res.json({ ok: Boolean(db) });
+app.get("/api/health", async (_req, res) => {
+  try {
+    await ensureDatabase();
+    res.json({ ok: true });
+  } catch (error) {
+    console.error(`MongoDB Atlas connection failed: ${error.message}`);
+    res.json({ ok: false });
+  }
 });
 
-app.use("/api", (req, res, next) => {
-  if (!db) return res.status(503).json({ error: "MongoDB Atlas is unavailable" });
-  next();
+app.use("/api", async (_req, res, next) => {
+  try {
+    await ensureDatabase();
+    next();
+  } catch (error) {
+    console.error(`MongoDB Atlas connection failed: ${error.message}`);
+    res.status(503).json({ error: "MongoDB Atlas is unavailable" });
+  }
 });
 
 app.post("/api/auth/logout", (req, res) => {
@@ -268,12 +301,13 @@ app.get("/api/bootstrap", requireAuth, async (req, res, next) => {
   try {
     const today = new Date().toISOString().slice(0, 10);
     const until = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const archiveCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const isAdmin = req.auth.role === "admin";
     const isCustomer = req.auth.role === "customer";
     const bookingQuery = req.auth.role === "admin"
       ? {}
       : isCustomer ? { userId: new ObjectId(req.auth.sub) } : { _id: { $exists: false } };
-    const [users, employees, bookings, settings, breaks, availability] = await Promise.all([
+    const [users, employees, bookings, settings, breaks, availability, archiveCandidates, archiveUntrackedCount] = await Promise.all([
       isAdmin
         ? db.collection("users").find({}, { projection: { passwordHash: 0 } }).sort({ createdAt: -1 }).toArray()
         : isCustomer
@@ -289,12 +323,23 @@ app.get("/api/bootstrap", requireAuth, async (req, res, next) => {
         { $match: { date: { $gte: today, $lte: until }, status: "confirmed" } },
         { $group: { _id: { date: "$date", time: "$time", end: "$end" }, count: { $sum: 1 } } },
       ]).toArray(),
+      isAdmin
+        ? db.collection("bookings").find({ status: "completed", completedAt: { $lte: archiveCutoff } }).sort({ completedAt: 1 }).toArray()
+        : Promise.resolve([]),
+      isAdmin
+        ? db.collection("bookings").countDocuments({
+          status: "completed",
+          $or: [{ completedAt: { $exists: false } }, { completedAt: null }],
+        })
+        : Promise.resolve(0),
     ]);
 
     res.json({
       users: users.map(serializeUser),
       employees: employees.map(serializeUser),
       bookings: bookings.map(serializeBooking),
+      archiveCandidates: archiveCandidates.map(serializeBooking),
+      archiveUntrackedCount,
       availability: availability.map(item => ({
         date: item._id.date,
         time: item._id.time,
@@ -612,13 +657,44 @@ app.patch("/api/bookings/:id/status", requireAuth, requireAdmin, async (req, res
   try {
     const allowed = new Set(["confirmed", "completed", "expired"]);
     if (!allowed.has(req.body.status)) return res.status(400).json({ error: "Invalid status" });
+    const updatedAt = new Date().toISOString();
+    const update = {
+      $set: {
+        status: req.body.status,
+        updatedAt,
+        ...(req.body.status === "completed" ? { completedAt: updatedAt } : {}),
+      },
+    };
+    if (req.body.status !== "completed") update.$unset = { completedAt: "" };
     const result = await db.collection("bookings").findOneAndUpdate(
       { bookingId: req.params.id },
-      { $set: { status: req.body.status, updatedAt: new Date().toISOString() } },
+      update,
       { returnDocument: "after" }
     );
     if (!result) return res.status(404).json({ error: "Booking not found" });
     res.json({ booking: serializeBooking(result) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/bookings/archive", requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    if (!Array.isArray(req.body.bookingIds)) {
+      return res.status(400).json({ error: "Choose completed bookings to archive" });
+    }
+    const bookingIds = [...new Set(req.body.bookingIds)];
+    if (bookingIds.length === 0 || bookingIds.length > 10000 ||
+        bookingIds.some(id => typeof id !== "string" || id.length > 32)) {
+      return res.status(400).json({ error: "Choose completed bookings to archive" });
+    }
+    const archiveCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const result = await db.collection("bookings").deleteMany({
+      bookingId: { $in: bookingIds },
+      status: "completed",
+      completedAt: { $lte: archiveCutoff },
+    });
+    res.json({ deletedCount: result.deletedCount });
   } catch (error) {
     next(error);
   }
@@ -661,7 +737,7 @@ app.put("/api/settings", requireAuth, requireAdmin, async (req, res, next) => {
   }
 });
 
-app.use(express.static(path.join(__dirname)));
+app.use(express.static(path.join(__dirname, "public")));
 
 app.use((error, _req, res, _next) => {
   console.error(error);
@@ -673,7 +749,7 @@ app.use((error, _req, res, _next) => {
 
 async function start() {
   try {
-    await connectDatabase();
+    await ensureDatabase();
   } catch (error) {
     console.error(`MongoDB Atlas connection failed: ${error.message}`);
   }
@@ -682,7 +758,11 @@ async function start() {
   });
 }
 
-start().catch(error => {
-  console.error(error.message);
-  process.exit(1);
-});
+module.exports = app;
+
+if (require.main === module) {
+  start().catch(error => {
+    console.error(error.message);
+    process.exit(1);
+  });
+}

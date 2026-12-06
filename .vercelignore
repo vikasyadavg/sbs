@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.git/
+.vercel/
+*credentials*.env
+atlas-credentials.env
