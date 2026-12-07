@@ -30,7 +30,7 @@ The application uses an Express API with MongoDB Atlas for users, admins, employ
 | Project structure | Complete | Static HTML, CSS, and JavaScript application |
 | Customer registration | Complete | MongoDB account creation and HttpOnly session |
 | Customer login | Complete | Shared login form for customers, employees, and admins |
-| Forgot password | UI complete | Requires email provider integration |
+| Forgot password | Complete | Admin-created one-hour reset links; manually shared, stored as hashes, and usable once |
 | Customer profile | Complete | Profile update and password change |
 | Slot booking | Complete | Date, fixed 10-minute duration, price, overlapping capacity, break checks |
 | Double-booking protection | Demo complete | Capacity check in the application; production requires database transaction |
@@ -42,7 +42,7 @@ The application uses an Express API with MongoDB Atlas for users, admins, employ
 | Offline QR booking | Complete | Unique 30-minute QR codes, guest details, single-use booking flow |
 | Booking retention | Complete | 30-day completion-based CSV export; deletion requires admin confirmation |
 | Vercel readiness | Complete | Express auto-detection, public assets, and secret-excluding deployment config |
-| Customer management | Complete (demo) | Read customer records |
+| Customer management | Complete (demo) | Read customer records and create password reset links |
 | Booking management | Complete (demo) | Confirmed, completed, and expired statuses |
 | Opening and closing hours | Complete | Editable admin settings |
 | Break management | Complete | Admin can add, edit, and remove breaks |

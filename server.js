@@ -17,6 +17,7 @@ const sessionSecret = process.env.SESSION_SECRET;
 const BOOKING_DURATION_MINUTES = 10;
 const BOOKING_START_STEP_MINUTES = 10;
 const OFFLINE_QR_LIFETIME_MS = 30 * 60 * 1000;
+const PASSWORD_RESET_LIFETIME_MS = 60 * 60 * 1000;
 
 let client;
 let db;
@@ -71,6 +72,7 @@ async function connectDatabase() {
     db.collection("users").createIndex({ email: 1 }, { unique: true }),
     db.collection("admins").createIndex({ email: 1 }, { unique: true }),
     db.collection("employees").createIndex({ email: 1 }, { unique: true }),
+    db.collection("users").createIndex({ passwordResetTokenHash: 1 }, { unique: true, sparse: true }),
     db.collection("bookings").createIndex({ date: 1, time: 1, status: 1 }),
     db.collection("bookings").createIndex({ status: 1, completedAt: 1 }),
     db.collection("offlineQrTokens").createIndex({ tokenHash: 1 }, { unique: true }),
@@ -209,6 +211,10 @@ function requireEmployee(req, res, next) {
 }
 
 function hashQrToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function hashPasswordResetToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
@@ -407,6 +413,74 @@ app.post("/api/auth/login", async (req, res, next) => {
     res.json({
       user: serializeUser(authenticatedUser),
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/auth/reset-password", async (req, res, next) => {
+  try {
+    const { token, newPassword } = req.body;
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      return res.status(400).json({ error: "This password reset link is invalid or expired" });
+    }
+    if (typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({ error: "New password must contain at least 8 characters" });
+    }
+    const result = await db.collection("users").updateOne(
+      {
+        passwordResetTokenHash: hashPasswordResetToken(token),
+        passwordResetExpiresAt: { $gt: new Date() },
+      },
+      {
+        $set: {
+          passwordHash: await bcrypt.hash(newPassword, 12),
+          updatedAt: new Date().toISOString(),
+        },
+        $unset: {
+          passwordResetTokenHash: "",
+          passwordResetExpiresAt: "",
+        },
+      }
+    );
+    if (result.modifiedCount !== 1) {
+      return res.status(400).json({ error: "This password reset link is invalid or expired" });
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/users/:id/password-reset", requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid user id" });
+    const user = await db.collection("users").findOne(
+      { _id: new ObjectId(req.params.id) },
+      { projection: { _id: 1 } }
+    );
+    if (!user) return res.status(404).json({ error: "Customer not found" });
+
+    const publicBaseUrl = process.env.APP_BASE_URL || `${req.protocol}://${req.get("host")}`;
+    const resetUrl = new URL("/", publicBaseUrl);
+    if (!["http:", "https:"].includes(resetUrl.protocol)) {
+      throw new Error("APP_BASE_URL must use HTTP or HTTPS");
+    }
+    const token = crypto.randomBytes(32).toString("base64url");
+    const expiresAt = new Date(Date.now() + PASSWORD_RESET_LIFETIME_MS);
+    const result = await db.collection("users").updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          passwordResetTokenHash: hashPasswordResetToken(token),
+          passwordResetExpiresAt: expiresAt,
+        },
+      }
+    );
+    if (result.modifiedCount !== 1) return res.status(404).json({ error: "Customer not found" });
+
+    resetUrl.searchParams.set("resetToken", token);
+    res.status(201).json({ resetUrl: resetUrl.toString(), expiresAt: expiresAt.toISOString() });
   } catch (error) {
     next(error);
   }

@@ -34,9 +34,11 @@ try {
 }
 let adminSession = session?.role === "admin";
 const offlineToken = new URLSearchParams(location.search).get("offlineToken");
-let activePage = offlineToken ? "offline-booking" : location.hash.replace("#", "") || "home";
+let resetToken = new URLSearchParams(location.search).get("resetToken") || "";
+let activePage = offlineToken ? "offline-booking" : resetToken ? "reset-password" : location.hash.replace("#", "") || "home";
 let lastBookingConfirmation = null;
 let employeeQr = null;
+let generatedCustomerReset = null;
 let archiveDownloadReady = false;
 let archiveAutoDownloadStarted = false;
 let downloadedArchiveIds = new Set();
@@ -107,6 +109,7 @@ async function loadAtlasState() {
     if (error.status === 401) {
       session = null;
       adminSession = false;
+      generatedCustomerReset = null;
       localStorage.removeItem("sbs-session");
       activePage = "login";
     }
@@ -177,6 +180,7 @@ function isSlotAvailable(date, time, duration = 10) {
 
 function routes() {
   if (activePage === "offline-booking") return renderOfflineBooking();
+  if (activePage === "reset-password") return renderAuth();
   if (activePage.startsWith("admin")) {
     if (!adminSession) {
       activePage = "login";
@@ -287,10 +291,15 @@ function renderAuth() {
       <p style="text-align:center;margin-bottom:0">New here? <button class="link-button" onclick="navigate('register')">Create an account</button></p>`);
   }
   if (mode === "forgot") {
-    return authCard("Reset password", "Enter your email to request a reset link.", `
-      <form class="form-grid" onsubmit="forgotPassword(event)">
-        <div class="field"><label>Email address</label><input name="email" type="email" required /></div>
-        <button class="btn btn-primary" type="submit">Send reset link</button>
+    return authCard("Reset password", "Contact the business administrator and ask them to create a password reset link for your account.", `
+      <p style="text-align:center;margin-bottom:0"><button class="link-button" onclick="navigate('login')">Back to log in</button></p>`);
+  }
+  if (mode === "reset-password") {
+    return authCard("Choose a new password", "Set a new password for your customer account.", `
+      <form class="form-grid" onsubmit="submitPasswordReset(event)">
+        <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
+        <div class="field"><label>Confirm new password</label><input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
+        <button class="btn btn-primary" type="submit">Reset password</button>
       </form>
       <p style="text-align:center;margin-bottom:0"><button class="link-button" onclick="navigate('login')">Back to log in</button></p>`);
   }
@@ -754,9 +763,14 @@ function renderEmployee() {
 function adminSection(section) {
   if (section === "users") return `
     <div class="page-heading"><div><div class="eyebrow">Customer management</div><h1>Customers</h1></div></div>
-    <div class="card table-wrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Location</th><th>Status</th></tr></thead><tbody>
-      ${state.users.map(user => `<tr><td>${esc(user.name)}</td><td>${esc(user.phone)}</td><td>${esc(user.email)}</td><td>${esc(user.location)}</td><td><span class="status status-confirmed">${user.verified ? "Verified" : "Unverified"}</span></td></tr>`).join("")}
-    </tbody></table></div>`;
+    <div class="card table-wrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Location</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      ${state.users.map(user => `<tr><td>${esc(user.name)}</td><td>${esc(user.phone)}</td><td>${esc(user.email)}</td><td>${esc(user.location)}</td><td><span class="status status-confirmed">${user.verified ? "Verified" : "Unverified"}</span></td><td><button class="btn btn-secondary btn-small" onclick="createCustomerPasswordReset('${esc(user.id)}')">Create reset link</button></td></tr>`).join("")}
+    </tbody></table></div>
+    ${generatedCustomerReset ? `<div class="card setting-box" style="margin-top:16px"><h3>Password reset link for ${esc(generatedCustomerReset.email)}</h3>
+      <p>Copy and send this link to the customer. It expires ${new Date(generatedCustomerReset.expiresAt).toLocaleString("en-IN")} and creating another link invalidates this one.</p>
+      <div class="form-row"><div class="field"><label>Reset link</label><input value="${esc(generatedCustomerReset.resetUrl)}" readonly /></div>
+      <button class="btn btn-secondary" type="button" onclick="copyCustomerPasswordResetLink()">Copy link</button></div>
+    </div>` : `<div class="notice" style="margin-top:16px">Create a one-hour password reset link here, then copy and send it to the customer yourself. No email is sent automatically.</div>`}`;
   if (section === "bookings") return `
     <div class="page-heading"><div><div class="eyebrow">Reservations</div><h1>All bookings</h1></div></div>
     <div class="card table-wrap"><table><thead><tr><th>Booking</th><th>Customer contact</th><th>Date</th><th>Time</th><th>Amount</th><th>Payment</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>
@@ -865,6 +879,7 @@ function login(event) {
   }).then(({ user }) => {
     session = user;
     adminSession = user.role === "admin";
+    generatedCustomerReset = null;
     if (adminSession) {
       archiveDownloadReady = false;
       archiveAutoDownloadStarted = false;
@@ -876,9 +891,21 @@ function login(event) {
   }).catch(error => toast(error.message));
 }
 
-function forgotPassword(event) {
+function submitPasswordReset(event) {
   event.preventDefault();
-  toast("Password reset email is not configured. Contact the business administrator.");
+  const form = new FormData(event.target);
+  const newPassword = form.get("newPassword");
+  if (newPassword !== form.get("confirmPassword")) return toast("Passwords do not match.");
+  api("/api/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token: resetToken, newPassword }),
+  }).then(() => {
+    const url = new URL(location.href);
+    url.searchParams.delete("resetToken");
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
+    navigate("login");
+    toast("Password updated. You can now log in.");
+  }).catch(error => toast(error.message));
 }
 
 function logout() {
@@ -888,8 +915,27 @@ function logout() {
   archiveDownloadReady = false;
   archiveAutoDownloadStarted = false;
   downloadedArchiveIds.clear();
+  generatedCustomerReset = null;
   localStorage.removeItem("sbs-session");
   navigate("home");
+}
+
+function createCustomerPasswordReset(userId) {
+  api(`/api/users/${encodeURIComponent(userId)}/password-reset`, { method: "POST" }).then(data => {
+    const user = state.users.find(item => item.id === userId);
+    generatedCustomerReset = { ...data, email: user?.email || "customer" };
+    renderAdmin();
+    toast("Password reset link created.");
+  }).catch(error => toast(error.message));
+}
+
+async function copyCustomerPasswordResetLink() {
+  try {
+    await navigator.clipboard.writeText(generatedCustomerReset.resetUrl);
+    toast("Password reset link copied.");
+  } catch {
+    toast("Could not copy the link. Select and copy it manually.");
+  }
 }
 
 function createEmployee(event) {
