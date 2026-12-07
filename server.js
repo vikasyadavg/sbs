@@ -73,6 +73,7 @@ async function connectDatabase() {
     db.collection("admins").createIndex({ email: 1 }, { unique: true }),
     db.collection("employees").createIndex({ email: 1 }, { unique: true }),
     db.collection("users").createIndex({ passwordResetTokenHash: 1 }, { unique: true, sparse: true }),
+    db.collection("employees").createIndex({ passwordResetTokenHash: 1 }, { unique: true, sparse: true }),
     db.collection("bookings").createIndex({ date: 1, time: 1, status: 1 }),
     db.collection("bookings").createIndex({ status: 1, completedAt: 1 }),
     db.collection("offlineQrTokens").createIndex({ tokenHash: 1 }, { unique: true }),
@@ -216,6 +217,45 @@ function hashQrToken(token) {
 
 function hashPasswordResetToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+async function createPasswordResetLink(req, res, next, collectionName) {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid account id" });
+    const collection = db.collection(collectionName);
+    const account = await collection.findOne(
+      { _id: new ObjectId(req.params.id) },
+      { projection: { _id: 1, email: 1 } }
+    );
+    if (!account) return res.status(404).json({ error: "Account not found" });
+
+    const publicBaseUrl = process.env.APP_BASE_URL || `${req.protocol}://${req.get("host")}`;
+    const resetUrl = new URL("/", publicBaseUrl);
+    if (!["http:", "https:"].includes(resetUrl.protocol)) {
+      throw new Error("APP_BASE_URL must use HTTP or HTTPS");
+    }
+    const token = crypto.randomBytes(32).toString("base64url");
+    const expiresAt = new Date(Date.now() + PASSWORD_RESET_LIFETIME_MS);
+    const result = await collection.updateOne(
+      { _id: account._id },
+      {
+        $set: {
+          passwordResetTokenHash: hashPasswordResetToken(token),
+          passwordResetExpiresAt: expiresAt,
+        },
+      }
+    );
+    if (result.modifiedCount !== 1) return res.status(404).json({ error: "Account not found" });
+
+    resetUrl.searchParams.set("resetToken", token);
+    res.status(201).json({
+      resetUrl: resetUrl.toString(),
+      expiresAt: expiresAt.toISOString(),
+      email: account.email,
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 async function validateBookingSlot(date, time) {
@@ -427,23 +467,25 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
     if (typeof newPassword !== "string" || newPassword.length < 8) {
       return res.status(400).json({ error: "New password must contain at least 8 characters" });
     }
-    const result = await db.collection("users").updateOne(
-      {
-        passwordResetTokenHash: hashPasswordResetToken(token),
-        passwordResetExpiresAt: { $gt: new Date() },
+    const filter = {
+      passwordResetTokenHash: hashPasswordResetToken(token),
+      passwordResetExpiresAt: { $gt: new Date() },
+    };
+    const update = {
+      $set: {
+        passwordHash: await bcrypt.hash(newPassword, 12),
+        updatedAt: new Date().toISOString(),
       },
-      {
-        $set: {
-          passwordHash: await bcrypt.hash(newPassword, 12),
-          updatedAt: new Date().toISOString(),
-        },
-        $unset: {
-          passwordResetTokenHash: "",
-          passwordResetExpiresAt: "",
-        },
-      }
-    );
-    if (result.modifiedCount !== 1) {
+      $unset: {
+        passwordResetTokenHash: "",
+        passwordResetExpiresAt: "",
+      },
+    };
+    const userResult = await db.collection("users").updateOne(filter, update);
+    const employeeResult = userResult.modifiedCount === 1
+      ? null
+      : await db.collection("employees").updateOne(filter, update);
+    if (userResult.modifiedCount !== 1 && employeeResult.modifiedCount !== 1) {
       return res.status(400).json({ error: "This password reset link is invalid or expired" });
     }
     res.json({ ok: true });
@@ -452,39 +494,10 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
   }
 });
 
-app.post("/api/users/:id/password-reset", requireAuth, requireAdmin, async (req, res, next) => {
-  try {
-    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid user id" });
-    const user = await db.collection("users").findOne(
-      { _id: new ObjectId(req.params.id) },
-      { projection: { _id: 1 } }
-    );
-    if (!user) return res.status(404).json({ error: "Customer not found" });
-
-    const publicBaseUrl = process.env.APP_BASE_URL || `${req.protocol}://${req.get("host")}`;
-    const resetUrl = new URL("/", publicBaseUrl);
-    if (!["http:", "https:"].includes(resetUrl.protocol)) {
-      throw new Error("APP_BASE_URL must use HTTP or HTTPS");
-    }
-    const token = crypto.randomBytes(32).toString("base64url");
-    const expiresAt = new Date(Date.now() + PASSWORD_RESET_LIFETIME_MS);
-    const result = await db.collection("users").updateOne(
-      { _id: user._id },
-      {
-        $set: {
-          passwordResetTokenHash: hashPasswordResetToken(token),
-          passwordResetExpiresAt: expiresAt,
-        },
-      }
-    );
-    if (result.modifiedCount !== 1) return res.status(404).json({ error: "Customer not found" });
-
-    resetUrl.searchParams.set("resetToken", token);
-    res.status(201).json({ resetUrl: resetUrl.toString(), expiresAt: expiresAt.toISOString() });
-  } catch (error) {
-    next(error);
-  }
-});
+app.post("/api/users/:id/password-reset", requireAuth, requireAdmin,
+  (req, res, next) => createPasswordResetLink(req, res, next, "users"));
+app.post("/api/employees/:id/password-reset", requireAuth, requireAdmin,
+  (req, res, next) => createPasswordResetLink(req, res, next, "employees"));
 
 app.post("/api/employees", requireAuth, requireAdmin, async (req, res, next) => {
   try {

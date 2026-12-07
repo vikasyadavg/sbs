@@ -15,7 +15,7 @@ Open `http://localhost:4173`.
 
 Customers, employees, and administrators use the same **Log in** page. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before the first start; the initial admin account is created in MongoDB once. Admins can create employee accounts, and employees can create one-use offline booking QR codes.
 
-If a customer forgets their password, an admin can create a one-time reset link in the Customers section and send it to them manually. The link expires after one hour, and creating a new one invalidates the old link. Email delivery is not configured.
+If a customer or employee forgets their password, an admin can create a one-time reset link in the Customers or Employees section and send it to them manually. The link expires after one hour, and creating a new one invalidates the old link. Email delivery is not configured.
 
 ## Deploy to Vercel
 

@@ -38,7 +38,7 @@ let resetToken = new URLSearchParams(location.search).get("resetToken") || "";
 let activePage = offlineToken ? "offline-booking" : resetToken ? "reset-password" : location.hash.replace("#", "") || "home";
 let lastBookingConfirmation = null;
 let employeeQr = null;
-let generatedCustomerReset = null;
+let generatedPasswordReset = null;
 let archiveDownloadReady = false;
 let archiveAutoDownloadStarted = false;
 let downloadedArchiveIds = new Set();
@@ -109,7 +109,7 @@ async function loadAtlasState() {
     if (error.status === 401) {
       session = null;
       adminSession = false;
-      generatedCustomerReset = null;
+      generatedPasswordReset = null;
       localStorage.removeItem("sbs-session");
       activePage = "login";
     }
@@ -764,13 +764,9 @@ function adminSection(section) {
   if (section === "users") return `
     <div class="page-heading"><div><div class="eyebrow">Customer management</div><h1>Customers</h1></div></div>
     <div class="card table-wrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Location</th><th>Status</th><th>Action</th></tr></thead><tbody>
-      ${state.users.map(user => `<tr><td>${esc(user.name)}</td><td>${esc(user.phone)}</td><td>${esc(user.email)}</td><td>${esc(user.location)}</td><td><span class="status status-confirmed">${user.verified ? "Verified" : "Unverified"}</span></td><td><button class="btn btn-secondary btn-small" onclick="createCustomerPasswordReset('${esc(user.id)}')">Create reset link</button></td></tr>`).join("")}
+      ${state.users.map(user => `<tr><td>${esc(user.name)}</td><td>${esc(user.phone)}</td><td>${esc(user.email)}</td><td>${esc(user.location)}</td><td><span class="status status-confirmed">${user.verified ? "Verified" : "Unverified"}</span></td><td><button class="btn btn-secondary btn-small" onclick="createAccountPasswordReset('users','${esc(user.id)}')">Create reset link</button></td></tr>`).join("")}
     </tbody></table></div>
-    ${generatedCustomerReset ? `<div class="card setting-box" style="margin-top:16px"><h3>Password reset link for ${esc(generatedCustomerReset.email)}</h3>
-      <p>Copy and send this link to the customer. It expires ${new Date(generatedCustomerReset.expiresAt).toLocaleString("en-IN")} and creating another link invalidates this one.</p>
-      <div class="form-row"><div class="field"><label>Reset link</label><input value="${esc(generatedCustomerReset.resetUrl)}" readonly /></div>
-      <button class="btn btn-secondary" type="button" onclick="copyCustomerPasswordResetLink()">Copy link</button></div>
-    </div>` : `<div class="notice" style="margin-top:16px">Create a one-hour password reset link here, then copy and send it to the customer yourself. No email is sent automatically.</div>`}`;
+    ${passwordResetPanel()}`;
   if (section === "bookings") return `
     <div class="page-heading"><div><div class="eyebrow">Reservations</div><h1>All bookings</h1></div></div>
     <div class="card table-wrap"><table><thead><tr><th>Booking</th><th>Customer contact</th><th>Date</th><th>Time</th><th>Amount</th><th>Payment</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>
@@ -788,9 +784,10 @@ function adminSection(section) {
         <button class="btn btn-primary" type="submit">Create employee</button>
       </form>
     </div>
-    <div class="card table-wrap" style="margin-top:16px"><table><thead><tr><th>Name</th><th>Email</th><th>Created</th></tr></thead><tbody>
-      ${state.employees.map(employee => `<tr><td>${esc(employee.name)}</td><td>${esc(employee.email)}</td><td>${new Date(employee.createdAt).toLocaleDateString("en-IN")}</td></tr>`).join("")}
-    </tbody></table></div>`;
+    <div class="card table-wrap" style="margin-top:16px"><table><thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Action</th></tr></thead><tbody>
+      ${state.employees.map(employee => `<tr><td>${esc(employee.name)}</td><td>${esc(employee.email)}</td><td>${new Date(employee.createdAt).toLocaleDateString("en-IN")}</td><td><button class="btn btn-secondary btn-small" onclick="createAccountPasswordReset('employees','${esc(employee.id)}')">Create reset link</button></td></tr>`).join("")}
+    </tbody></table></div>
+    ${passwordResetPanel()}`;
   if (section === "settings") return `
     <div class="page-heading"><div><div class="eyebrow">Business configuration</div><h1>Settings</h1></div></div>
     <form onsubmit="saveSettings(event)">
@@ -879,7 +876,7 @@ function login(event) {
   }).then(({ user }) => {
     session = user;
     adminSession = user.role === "admin";
-    generatedCustomerReset = null;
+    generatedPasswordReset = null;
     if (adminSession) {
       archiveDownloadReady = false;
       archiveAutoDownloadStarted = false;
@@ -915,23 +912,33 @@ function logout() {
   archiveDownloadReady = false;
   archiveAutoDownloadStarted = false;
   downloadedArchiveIds.clear();
-  generatedCustomerReset = null;
+  generatedPasswordReset = null;
   localStorage.removeItem("sbs-session");
   navigate("home");
 }
 
-function createCustomerPasswordReset(userId) {
-  api(`/api/users/${encodeURIComponent(userId)}/password-reset`, { method: "POST" }).then(data => {
-    const user = state.users.find(item => item.id === userId);
-    generatedCustomerReset = { ...data, email: user?.email || "customer" };
+function createAccountPasswordReset(collection, accountId) {
+  api(`/api/${collection}/${encodeURIComponent(accountId)}/password-reset`, { method: "POST" }).then(data => {
+    generatedPasswordReset = data;
     renderAdmin();
     toast("Password reset link created.");
   }).catch(error => toast(error.message));
 }
 
-async function copyCustomerPasswordResetLink() {
+function passwordResetPanel() {
+  if (!generatedPasswordReset) {
+    return `<div class="notice" style="margin-top:16px">Create a one-hour password reset link here, then copy and send it to the account holder yourself. No email is sent automatically.</div>`;
+  }
+  return `<div class="card setting-box" style="margin-top:16px"><h3>Password reset link for ${esc(generatedPasswordReset.email)}</h3>
+    <p>Copy and send this link to the account holder. It expires ${new Date(generatedPasswordReset.expiresAt).toLocaleString("en-IN")} and creating another link invalidates this one.</p>
+    <div class="form-row"><div class="field"><label>Reset link</label><input value="${esc(generatedPasswordReset.resetUrl)}" readonly /></div>
+    <button class="btn btn-secondary" type="button" onclick="copyPasswordResetLink()">Copy link</button></div>
+  </div>`;
+}
+
+async function copyPasswordResetLink() {
   try {
-    await navigator.clipboard.writeText(generatedCustomerReset.resetUrl);
+    await navigator.clipboard.writeText(generatedPasswordReset.resetUrl);
     toast("Password reset link copied.");
   } catch {
     toast("Could not copy the link. Select and copy it manually.");

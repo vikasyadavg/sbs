@@ -32,7 +32,7 @@ SBS is a responsive time-slot reservation application. It does not assign fixed 
 - Admin password changes from Settings
 - Dashboard summary
 - Customer list with one-hour, one-time password reset links that admins can copy and send manually
-- Employee account creation and list
+- Employee account creation and list with password reset links
 - All-booking list
 - Booking status management
 - 30-day completed-booking archive download and confirmed deletion
@@ -65,7 +65,7 @@ Then open `http://localhost:4173`.
 
 If customers scan QR codes from another device or admins share reset links, set `APP_BASE_URL` to a URL that device can reach (for example, the deployed HTTPS address or a LAN address). If unset, links use the host name used to open SBS.
 
-Customers create an account from the registration screen. Customers, employees, and admins use the same login screen. The first admin is seeded once using `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`; admins can update their password under Settings. If a customer forgets their password, an admin can create a one-time reset link from the Customers section and send it manually. Links expire after one hour; creating another link invalidates the previous one. SBS does not send reset emails automatically.
+Customers create an account from the registration screen. Customers, employees, and admins use the same login screen. The first admin is seeded once using `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`; admins can update their password under Settings. If a customer or employee forgets their password, an admin can create a one-time reset link from the Customers or Employees section and send it manually. Links expire after one hour; creating another link invalidates the previous one. SBS does not send reset emails automatically.
 
 Admins create employee accounts from the Employees section. Employees sign in through the same login screen, then create a QR code from the Employee desk. Each QR code is unique, single-use, and expires after 30 minutes. Scanning opens a guest form where the customer chooses an available date and time and enters their name, phone, email, and location. The resulting booking and customer contact details appear in the administrator's bookings list.
 
@@ -110,7 +110,7 @@ MongoDB collections:
 - `settings`
 - `breaks`
 - `offlineQrTokens` (stores hashed QR tokens and expiry state)
-- Customer records store only a hash and expiry for an active password-reset token
+- Customer and employee records store only a hash and expiry for an active password-reset token
 
 ## Application Architecture
 
