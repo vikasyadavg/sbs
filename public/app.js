@@ -39,6 +39,7 @@ let activePage = offlineToken ? "offline-booking" : resetToken ? "reset-password
 let lastBookingConfirmation = null;
 let employeeQr = null;
 let generatedPasswordReset = null;
+let skipNextBookingRefresh = false;
 let archiveDownloadReady = false;
 let archiveAutoDownloadStarted = false;
 let downloadedArchiveIds = new Set();
@@ -75,16 +76,17 @@ async function api(path, options = {}) {
 
 async function loadAtlasState() {
   routes();
-  try {
-    const health = await api("/api/health");
-    databaseStatus = health.ok ? "online" : "offline";
-  } catch {
-    databaseStatus = "offline";
-  }
   if (!session) {
+    try {
+      const health = await api("/api/health");
+      databaseStatus = health.ok ? "online" : "offline";
+    } catch {
+      databaseStatus = "offline";
+    }
     routes();
     return;
   }
+
   try {
     const data = await api("/api/bootstrap");
     const settings = { ...defaults.settings, ...data.settings };
@@ -834,12 +836,13 @@ function adminSection(section) {
     </tbody></table></div>`;
 }
 
-function navigate(page) {
+function navigate(page, skipBookingRefresh = false) {
   if (page === activePage) {
     if (page === "booking" && session) loadAtlasState();
     else routes();
     return;
   }
+  skipNextBookingRefresh = page === "booking" && skipBookingRefresh;
   location.hash = page;
   activePage = page;
   routes();
@@ -863,7 +866,7 @@ function register(event) {
     session = user;
     localStorage.setItem("sbs-session", JSON.stringify(session));
     toast("Account created.");
-    loadAtlasState().then(() => navigate("booking"));
+    loadAtlasState().then(() => navigate("booking", true));
   }).catch(error => toast(error.message));
 }
 
@@ -884,7 +887,8 @@ function login(event) {
     }
     localStorage.setItem("sbs-session", JSON.stringify(session));
     toast("Welcome back.");
-    loadAtlasState().then(() => navigate(adminSession ? "admin-dashboard" : user.role === "employee" ? "employee-dashboard" : "booking"));
+    const destination = adminSession ? "admin-dashboard" : user.role === "employee" ? "employee-dashboard" : "booking";
+    loadAtlasState().then(() => navigate(destination, destination === "booking"));
   }).catch(error => toast(error.message));
 }
 
@@ -1069,8 +1073,9 @@ function toast(message) {
 
 window.addEventListener("hashchange", () => {
   activePage = location.hash.replace("#", "") || "home";
-  if (activePage === "booking" && session) loadAtlasState();
+  if (activePage === "booking" && session && !skipNextBookingRefresh) loadAtlasState();
   else routes();
+  skipNextBookingRefresh = false;
 });
 
 window.addEventListener("focus", () => {

@@ -70,11 +70,15 @@ async function connectDatabase() {
   db = client.db(databaseName);
   await Promise.all([
     db.collection("users").createIndex({ email: 1 }, { unique: true }),
+    db.collection("users").createIndex({ createdAt: -1 }),
     db.collection("admins").createIndex({ email: 1 }, { unique: true }),
     db.collection("employees").createIndex({ email: 1 }, { unique: true }),
+    db.collection("employees").createIndex({ createdAt: -1 }),
     db.collection("users").createIndex({ passwordResetTokenHash: 1 }, { unique: true, sparse: true }),
     db.collection("employees").createIndex({ passwordResetTokenHash: 1 }, { unique: true, sparse: true }),
     db.collection("bookings").createIndex({ date: 1, time: 1, status: 1 }),
+    db.collection("bookings").createIndex({ createdAt: -1 }),
+    db.collection("bookings").createIndex({ userId: 1, createdAt: -1 }),
     db.collection("bookings").createIndex({ status: 1, completedAt: 1 }),
     db.collection("offlineQrTokens").createIndex({ tokenHash: 1 }, { unique: true }),
     db.collection("offlineQrTokens").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
