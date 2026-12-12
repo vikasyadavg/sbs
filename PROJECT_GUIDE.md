@@ -67,6 +67,8 @@ If customers scan QR codes from another device or admins share reset links, set 
 
 Customers create an account from the registration screen. Customers, employees, and admins use the same login screen. The first admin is seeded once using `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`; admins can update their password under Settings. If a customer or employee forgets their password, an admin can create a one-time reset link from the Customers or Employees section and send it manually. Links expire after one hour; creating another link invalidates the previous one. SBS does not send reset emails automatically.
 
+Passwords used for new account creation (including the initial admin account), password reset, or password change must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol.
+
 Admins create employee accounts from the Employees section. Employees sign in through the same login screen, then create a QR code from the Employee desk. Each QR code is unique, single-use, and expires after 30 minutes. Scanning opens a guest form where the customer chooses an available date and time and enters their name, phone, email, and location. The resulting booking and customer contact details appear in the administrator's bookings list.
 
 Account and booking data is stored in MongoDB Atlas when the server is running with `MONGODB_URI` configured.

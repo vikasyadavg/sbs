@@ -17,6 +17,8 @@ Customers, employees, and administrators use the same **Log in** page. Set `ADMI
 
 If a customer or employee forgets their password, an admin can create a one-time reset link in the Customers or Employees section and send it to them manually. The link expires after one hour, and creating a new one invalidates the old link. Email delivery is not configured.
 
+New account passwords (including the initial admin password), password resets, and password changes must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol.
+
 ## Deploy to Vercel
 
 Import this GitHub repository into Vercel. Add `MONGODB_URI`, `MONGODB_DB`, `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `APP_BASE_URL` in the Vercel project’s Environment Variables settings, then deploy. Set `APP_BASE_URL` to the deployed HTTPS URL so QR codes and password reset links use the right address. Never commit `.env` or paste secrets into GitHub.
@@ -25,6 +27,8 @@ The deployed URL is public, but customers, employees, and admins still need an S
 
 ## Documentation
 
+- [AI_CONTEXT.md](AI_CONTEXT.md) — project handoff and working context for future AI assistance.
+- [APPLICATION_DESIGN_BRIEF.md](APPLICATION_DESIGN_BRIEF.md) — shareable product and design requirements.
 - [AGENT_PROGRESS.md](AGENT_PROGRESS.md) — implementation and progress tracker for an AI coding agent.
 - [PROJECT_GUIDE.md](PROJECT_GUIDE.md) — architecture, features, setup, and production guidance for developers.
 

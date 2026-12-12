@@ -58,6 +58,15 @@ function isClockTime(value) {
   return hours < 24 && minutes < 60;
 }
 
+function isStrongPassword(password) {
+  return typeof password === "string" &&
+    password.length >= 8 &&
+    /[a-z]/.test(password) &&
+    /[A-Z]/.test(password) &&
+    /\d/.test(password) &&
+    /[^A-Za-z0-9\s]/.test(password);
+}
+
 function businessDateTimeParts(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: BUSINESS_TIME_ZONE,
@@ -122,6 +131,9 @@ async function connectDatabase() {
     const email = process.env.ADMIN_EMAIL.trim().toLowerCase();
     const existing = await db.collection("admins").findOne({ email });
     if (!existing) {
+      if (!isStrongPassword(process.env.ADMIN_PASSWORD)) {
+        throw new Error("ADMIN_PASSWORD must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol");
+      }
       await db.collection("admins").insertOne({
         email,
         name: process.env.ADMIN_NAME || "Administrator",
@@ -353,8 +365,8 @@ app.post("/api/auth/logout", (req, res) => {
 app.post("/api/auth/password", requireAuth, async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    if (typeof newPassword !== "string" || newPassword.length < 8) {
-      return res.status(400).json({ error: "New password must contain at least 8 characters" });
+    if (!isStrongPassword(newPassword)) {
+      return res.status(400).json({ error: "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol" });
     }
     const collection = req.auth.role === "admin"
       ? "admins"
@@ -436,8 +448,8 @@ app.post("/api/auth/register", async (req, res, next) => {
     if (!name || !phone || !email || !location || !password) {
       return res.status(400).json({ error: "All fields are required" });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ error: "Password must contain at least 6 characters" });
+    if (!isStrongPassword(password)) {
+      return res.status(400).json({ error: "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol" });
     }
     const normalizedEmail = String(email).trim().toLowerCase();
     const [existingUser, existingAdmin, existingEmployee] = await Promise.all([
@@ -494,8 +506,8 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       return res.status(400).json({ error: "This password reset link is invalid or expired" });
     }
-    if (typeof newPassword !== "string" || newPassword.length < 8) {
-      return res.status(400).json({ error: "New password must contain at least 8 characters" });
+    if (!isStrongPassword(newPassword)) {
+      return res.status(400).json({ error: "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol" });
     }
     const filter = {
       passwordResetTokenHash: hashPasswordResetToken(token),
@@ -534,9 +546,11 @@ app.post("/api/employees", requireAuth, requireAdmin, async (req, res, next) => 
     const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
     const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const password = req.body.password;
-    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        typeof password !== "string" || password.length < 8) {
-      return res.status(400).json({ error: "Enter a name, valid email, and password with at least 8 characters" });
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "Enter a name and valid email" });
+    }
+    if (!isStrongPassword(password)) {
+      return res.status(400).json({ error: "Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number, and a symbol" });
     }
     const existing = await Promise.all([
       db.collection("users").findOne({ email }),

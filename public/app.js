@@ -3,6 +3,7 @@ const APP = {
   currency: "INR",
 };
 const BUSINESS_TIME_ZONE = "Asia/Kolkata";
+const PASSWORD_REQUIREMENTS = "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and a symbol.";
 
 const defaults = {
   settings: {
@@ -73,6 +74,15 @@ async function api(path, options = {}) {
     throw error;
   }
   return data;
+}
+
+function isStrongPassword(password) {
+  return typeof password === "string" &&
+    password.length >= 8 &&
+    /[a-z]/.test(password) &&
+    /[A-Z]/.test(password) &&
+    /\d/.test(password) &&
+    /[^A-Za-z0-9\s]/.test(password);
 }
 
 async function loadAtlasState() {
@@ -321,7 +331,7 @@ function renderAuth() {
   if (mode === "reset-password") {
     return authCard("Choose a new password", "Set a new password for your customer account.", `
       <form class="form-grid" onsubmit="submitPasswordReset(event)">
-        <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
+        <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /><small>${PASSWORD_REQUIREMENTS}</small></div>
         <div class="field"><label>Confirm new password</label><input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
         <button class="btn btn-primary" type="submit">Reset password</button>
       </form>
@@ -336,8 +346,8 @@ function renderAuth() {
       </div>
       <div class="field"><label>Email address</label><input name="email" type="email" autocomplete="email" required /></div>
       <div class="form-row">
-        <div class="field"><label>Password</label><input name="password" type="password" minlength="6" required /></div>
-        <div class="field"><label>Confirm password</label><input name="confirm" type="password" minlength="6" required /></div>
+        <div class="field"><label>Password</label><input name="password" type="password" minlength="8" autocomplete="new-password" required /><small>${PASSWORD_REQUIREMENTS}</small></div>
+        <div class="field"><label>Confirm password</label><input name="confirm" type="password" minlength="8" autocomplete="new-password" required /></div>
       </div>
       <button class="btn btn-primary" type="submit">Create account</button>
     </form>
@@ -654,7 +664,7 @@ function renderProfile() {
     <div class="card form-card" style="margin-top:16px"><h2>Change password</h2>
       <form class="form-grid" onsubmit="changePassword(event)">
         <div class="field"><label>Current password</label><input name="currentPassword" type="password" autocomplete="current-password" required /></div>
-        <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
+        <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /><small>${PASSWORD_REQUIREMENTS}</small></div>
         <div class="field"><label>Confirm new password</label><input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
         <button class="btn btn-primary" type="submit">Update password</button>
       </form>
@@ -776,7 +786,7 @@ function renderEmployee() {
       <div class="card setting-box" style="margin-top:16px"><h3>Change employee password</h3>
         <form class="form-grid" onsubmit="changePassword(event)">
           <div class="field"><label>Current password</label><input name="currentPassword" type="password" autocomplete="current-password" required /></div>
-          <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
+          <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /><small>${PASSWORD_REQUIREMENTS}</small></div>
           <div class="field"><label>Confirm new password</label><input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
           <button class="btn btn-primary" type="submit">Update password</button>
         </form>
@@ -804,7 +814,7 @@ function adminSection(section) {
           <div class="field"><label>Employee name</label><input name="name" required /></div>
           <div class="field"><label>Email address</label><input name="email" type="email" required /></div>
         </div>
-        <div class="field"><label>Temporary password</label><input name="password" type="password" minlength="8" autocomplete="new-password" required /></div>
+        <div class="field"><label>Temporary password</label><input name="password" type="password" minlength="8" autocomplete="new-password" required /><small>${PASSWORD_REQUIREMENTS}</small></div>
         <button class="btn btn-primary" type="submit">Create employee</button>
       </form>
     </div>
@@ -833,7 +843,7 @@ function adminSection(section) {
     <div class="card setting-box" style="margin-top:16px"><h3>Admin password</h3>
       <form class="form-grid" onsubmit="changePassword(event)">
         <div class="field"><label>Current password</label><input name="currentPassword" type="password" autocomplete="current-password" required /></div>
-        <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
+        <div class="field"><label>New password</label><input name="newPassword" type="password" minlength="8" autocomplete="new-password" required /><small>${PASSWORD_REQUIREMENTS}</small></div>
         <div class="field"><label>Confirm new password</label><input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required /></div>
         <button class="btn btn-primary" type="submit">Update password</button>
       </form>
@@ -874,6 +884,7 @@ function navigate(page, skipBookingRefresh = false) {
 function register(event) {
   event.preventDefault();
   const form = new FormData(event.target);
+  if (!isStrongPassword(form.get("password"))) return toast(PASSWORD_REQUIREMENTS);
   if (form.get("password") !== form.get("confirm")) return toast("Passwords do not match.");
   api("/api/auth/register", {
     method: "POST",
@@ -918,6 +929,7 @@ function submitPasswordReset(event) {
   event.preventDefault();
   const form = new FormData(event.target);
   const newPassword = form.get("newPassword");
+  if (!isStrongPassword(newPassword)) return toast(PASSWORD_REQUIREMENTS);
   if (newPassword !== form.get("confirmPassword")) return toast("Passwords do not match.");
   api("/api/auth/reset-password", {
     method: "POST",
@@ -974,6 +986,7 @@ async function copyPasswordResetLink() {
 function createEmployee(event) {
   event.preventDefault();
   const form = new FormData(event.target);
+  if (!isStrongPassword(form.get("password"))) return toast(PASSWORD_REQUIREMENTS);
   api("/api/employees", {
     method: "POST",
     body: JSON.stringify({
@@ -1026,6 +1039,7 @@ function changePassword(event) {
   event.preventDefault();
   const form = new FormData(event.target);
   const newPassword = form.get("newPassword");
+  if (!isStrongPassword(newPassword)) return toast(PASSWORD_REQUIREMENTS);
   if (newPassword !== form.get("confirmPassword")) return toast("New passwords do not match.");
   api("/api/auth/password", {
     method: "POST",
