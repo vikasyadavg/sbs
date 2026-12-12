@@ -127,7 +127,7 @@ MongoDB collections:
 Before accepting a booking, the server checks:
 
 1. The user is authenticated, or an active one-use employee QR token is supplied.
-2. The date is within the configured schedule.
+2. The date is today or a future date, and a booking for today starts strictly after the current business time (Asia/Kolkata). Past dates and today's elapsed start times are unavailable.
 3. The start time is not in a break.
 4. The end time is before closing time.
 5. The booking is exactly 10 minutes and the start time follows the 10-minute spacing.

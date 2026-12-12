@@ -2,6 +2,7 @@ const APP = {
   name: "SBS",
   currency: "INR",
 };
+const BUSINESS_TIME_ZONE = "Asia/Kolkata";
 
 const defaults = {
   settings: {
@@ -133,6 +134,27 @@ function parseTime(time) {
   return hour * 60 + minute;
 }
 
+function businessDateTimeParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  return Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, part.value]));
+}
+
+function isPastSlot(date, time) {
+  const now = businessDateTimeParts();
+  const today = `${now.year}-${now.month}-${now.day}`;
+  const currentMinutes = Number(now.hour) * 60 + Number(now.minute) + Number(now.second) / 60;
+  return date < today || (date === today && parseTime(time) <= currentMinutes);
+}
+
 function formatTime(time) {
   let [hour, minute] = time.split(":").map(Number);
   const period = hour >= 12 ? "PM" : "AM";
@@ -175,7 +197,7 @@ function getBookedCount(date, time, duration = 10) {
 }
 
 function isSlotAvailable(date, time, duration = 10) {
-  if (isBreakTime(time, duration) ||
+  if (isPastSlot(date, time) || isBreakTime(time, duration) ||
       parseTime(time) + duration > parseTime(state.settings.closing)) return false;
   return getBookedCount(date, time, duration) < state.settings.capacity;
 }
@@ -339,8 +361,8 @@ function renderCustomer() {
 
 function nextDates(count = 14) {
   const dates = [];
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const now = businessDateTimeParts();
+  const today = new Date(Number(now.year), Number(now.month) - 1, Number(now.day), 12);
   for (let i = 0; i < count; i++) {
     const date = new Date(today);
     date.setDate(today.getDate() + i);
@@ -383,7 +405,7 @@ function renderBooking() {
           <section class="card booking-section" style="margin-top:16px">
             <h3>Select start time</h3>
             <div class="slot-grid">
-              ${timeSlots().map(time => {
+              ${timeSlots().filter(time => !isPastSlot(selectedDate, time)).map(time => {
                 const booked = getBookedCount(selectedDate, time, duration) >= state.settings.capacity;
                 const disabled = !isSlotAvailable(selectedDate, time, duration);
                 const status = booked ? "Booked / unavailable" : disabled ? "Unavailable" : "Available";
@@ -452,7 +474,7 @@ function renderOfflineBooking() {
         </div>
         <h3 style="margin-top:22px">Select start time</h3>
         <div class="slot-grid offline-slot-grid">
-          ${timeSlots().map(time => {
+          ${timeSlots().filter(time => !isPastSlot(offlineSelectedDate, time)).map(time => {
             const booked = getBookedCount(offlineSelectedDate, time, 10) >= state.settings.capacity;
             const disabled = !isSlotAvailable(offlineSelectedDate, time, 10);
             const status = booked ? "Booked / unavailable" : disabled ? "Unavailable" : "Available";

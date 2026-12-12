@@ -16,6 +16,7 @@ const databaseName = process.env.MONGODB_DB || "sbs";
 const sessionSecret = process.env.SESSION_SECRET;
 const BOOKING_DURATION_MINUTES = 10;
 const BOOKING_START_STEP_MINUTES = 10;
+const BUSINESS_TIME_ZONE = "Asia/Kolkata";
 const OFFLINE_QR_LIFETIME_MS = 30 * 60 * 1000;
 const PASSWORD_RESET_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -55,6 +56,20 @@ function isClockTime(value) {
   if (typeof value !== "string" || !/^\d{2}:\d{2}$/.test(value)) return false;
   const [hours, minutes] = value.split(":").map(Number);
   return hours < 24 && minutes < 60;
+}
+
+function businessDateTimeParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  return Object.fromEntries(parts.filter(part => part.type !== "literal").map(part => [part.type, part.value]));
 }
 
 async function connectDatabase() {
@@ -266,13 +281,24 @@ async function validateBookingSlot(date, time) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
     return { status: 400, error: "Invalid date or time" };
   }
+  const parsedDate = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+    return { status: 400, error: "Invalid date or time" };
+  }
+  const now = businessDateTimeParts();
+  const today = `${now.year}-${now.month}-${now.day}`;
+  const currentMinutes = Number(now.hour) * 60 + Number(now.minute) + Number(now.second) / 60;
+  const [selectedHour, selectedMinute] = time.split(":").map(Number);
+  const startsAt = selectedHour * 60 + selectedMinute;
+  if (date < today || (date === today && startsAt <= currentMinutes)) {
+    return { status: 409, error: "The selected date or time has passed" };
+  }
   const savedSettings = await db.collection("settings").findOne({ key: "business" });
   const configuration = normalizeSettings(savedSettings?.value);
   const minutes = value => {
     const [hour, minute] = value.split(":").map(Number);
     return hour * 60 + minute;
   };
-  const startsAt = minutes(time);
   const endsAt = startsAt + BOOKING_DURATION_MINUTES;
   const end = `${String(Math.floor(endsAt / 60)).padStart(2, "0")}:${String(endsAt % 60).padStart(2, "0")}`;
   if (startsAt < minutes(configuration.opening) || endsAt > minutes(configuration.closing) ||
